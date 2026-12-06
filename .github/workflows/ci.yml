@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   ci:
@@ -68,3 +69,28 @@ jobs:
         run: |
           docker run --rm ci-test-app:1.0.0 \
             python /work_dir/src/main.py
+
+      # 11. GitHub Packagesへのログイン
+      - name: Docker Login
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io \
+            -u "${{ github.actor }}" \
+            --password-stdin
+
+      # 12. Dockerイメージのタグ付与
+      - name: Docker Tag
+        run: |
+          docker tag ci-test-app:1.0.0 \
+            ghcr.io/${GITHUB_REPOSITORY,,}:1.0.0
+
+      # 13. GitHub Packagesへの登録
+      - name: Docker Push
+        run: |
+          docker push ghcr.io/${GITHUB_REPOSITORY,,}:1.0.0
+
+      # 14. ログアウト
+      - name: Docker Logout
+        if: always()
+        run: docker logout ghcr.io
