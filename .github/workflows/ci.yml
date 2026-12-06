@@ -1,0 +1,96 @@
+
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - develop
+    types:
+      - opened
+      - synchronize
+      - reopened
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. ソースコード取得
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # 2. Python環境準備
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # 3. ライブラリのインストール
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-dev.txt
+
+      # 4. Lintチェック
+      - name: Ruff
+        run: python -m ruff check src tests
+
+      # 5. 型チェック
+      - name: Mypy
+        run: python -m mypy src tests
+
+      # 6. セキュリティチェック
+      - name: Bandit
+        run: python -m bandit -r src
+
+      # 7. 単体テスト
+      - name: Pytest
+        run: python -m pytest tests -v
+
+      # 8. Dockerイメージのビルド
+      - name: Docker Build
+        run: |
+          docker build \
+            -t ci-test-app:1.0.0 \
+            -f Dockerfile \
+            .
+
+      # 9. Dockerイメージの確認
+      - name: Docker Image Check
+        run: docker images ci-test-app
+
+      # 10. コンテナの動作確認
+      - name: Docker Smoke Test
+        run: |
+          docker run --rm ci-test-app:1.0.0 \
+            python /work_dir/src/main.py
+
+      # 11. GitHub Packagesへのログイン
+      - name: Docker Login
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io \
+            -u "${{ github.actor }}" \
+            --password-stdin
+
+      # 12. Dockerイメージのタグ付与
+      - name: Docker Tag
+        run: |
+          docker tag ci-test-app:1.0.0 \
+            ghcr.io/${GITHUB_REPOSITORY,,}:1.0.0
+
+      # 13. GitHub Packagesへの登録
+      - name: Docker Push
+        run: |
+          docker push ghcr.io/${GITHUB_REPOSITORY,,}:1.0.0
+
+      # 14. ログアウト
+      - name: Docker Logout
+        if: always()
+        run: docker logout ghcr.io
